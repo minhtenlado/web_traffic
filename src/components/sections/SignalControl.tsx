@@ -194,10 +194,6 @@ export function SignalControl() {
           <p role="status" className="text-sm">{message}</p>
         </div>
       </SectionCard>
-      <SectionCard title="Tài nguyên và đường truyền STM32" icon={Cpu}>
-        <p className="text-sm">Khung UART nhận: {status?.framesReceived ?? '—'} · Khoảng gửi heartbeat Genio lớn nhất: {status?.maxHeartbeatGapMs ?? '—'} ms</p>
-        <p className="mt-2 text-sm">Heap trống tối thiểu: {status?.metrics?.minFreeHeap ?? '—'} byte · Stack trống thấp nhất Traffic/UART/Display: {status?.metrics?.trafficStackFree ?? '—'}/{status?.metrics?.uartStackFree ?? '—'}/{status?.metrics?.displayStackFree ?? '—'} byte</p>
-      </SectionCard>
       <SectionCard title="Thời lượng trên STM32" icon={Settings2}>
         <div className="grid gap-4 sm:grid-cols-2">
           {(Object.keys(TIMING_LIMITS) as TimingKey[]).map((key) => {
