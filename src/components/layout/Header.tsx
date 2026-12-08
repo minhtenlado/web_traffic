@@ -86,20 +86,20 @@ export function Header() {
       {/* Right cluster */}
       <div className="flex items-center gap-2 sm:gap-3">
         {/* System status */}
-        <div className="hidden items-center gap-2 text-xs font-medium md:flex" aria-label="Trạng thái Genio và STM32">
+        <div className="hidden items-center gap-2 text-xs font-medium md:flex" aria-label="Trạng thái bộ xử lý AI và trụ đèn">
           <span className={cn(
             "flex items-center gap-2 rounded-full border px-3 py-1.5",
             genioOnline ? "border-success/30 bg-success/10 text-success" : "border-destructive/30 bg-destructive/10 text-destructive",
           )}>
             <span className="live-dot relative h-1.5 w-1.5 rounded-full bg-current" />
             <Radio className="h-3.5 w-3.5" />
-            <span>Genio {genioOnline ? "đang hoạt động" : "mất kết nối"}</span>
+            <span>Bộ xử lý AI {genioOnline ? "đang hoạt động" : "mất kết nối"}</span>
           </span>
           <span className={cn(
             "rounded-full border px-3 py-1.5",
             stm32Fresh ? "border-success/30 bg-success/10 text-success" : "border-amber-500/30 bg-amber-500/10 text-amber-600",
           )}>
-            STM32 {stm32Fresh ? "đang phản hồi" : stm32Online ? "cập nhật chậm" : "chưa phản hồi"}
+            Trụ đèn {stm32Fresh ? "đang phản hồi" : stm32Online ? "cập nhật chậm" : "chưa phản hồi"}
           </span>
         </div>
 
