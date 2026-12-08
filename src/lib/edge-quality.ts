@@ -131,7 +131,9 @@ export function readEdgeMinuteForecast(data: any, nowMs = Date.now()): MinuteFor
     const at = epochSeconds(row?.target_minute);
     if (row?.horizon !== i + 1 || at !== issuedAt + (i + 1) * 60 ||
         !MINUTE_CAMERA_IDS.every(id => Number.isInteger(row?.counts?.[id]) && row.counts[id] >= 0)) return empty;
-    points.push({ horizon: i + 1, timestamp: at, ...Object.fromEntries(MINUTE_CAMERA_IDS.map(id => [id, row.counts[id]])) });
+    // PCU forecasts are optional (older Genio builds omit them); counts stay the TCN output of record.
+    const pcu = MINUTE_CAMERA_IDS.flatMap(id => Number.isSafeInteger(row?.pcu?.[id]) && row.pcu[id] >= 0 ? [[`${id}_pcu`, row.pcu[id]]] : []);
+    points.push({ horizon: i + 1, timestamp: at, ...Object.fromEntries(MINUTE_CAMERA_IDS.map(id => [id, row.counts[id]])), ...Object.fromEntries(pcu) });
   }
   return { ready: true, points, issuedAt };
 }

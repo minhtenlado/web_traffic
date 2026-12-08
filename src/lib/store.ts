@@ -90,6 +90,11 @@ interface TrafficState {
     leftDemandA?: number;
     leftDemandB?: number;
     situation?: "NORMAL" | "BOTH_HEAVY" | "A_HEAVY" | "B_HEAVY";
+    /** "pcu" when Genio feeds axis PCU totals; directionCounts then hold PCU, not vehicles. */
+    demandUnit?: "pcu" | "vehicles";
+    demandNRef?: { A?: number; B?: number };
+    fuzzyInputSets?: string;
+    inputSetNames?: string[];
     greenStraightA?: number;
     greenStraightB?: number;
     greenLeftA?: number;

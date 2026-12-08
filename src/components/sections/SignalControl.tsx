@@ -6,11 +6,31 @@ import { useTrafficStore } from "@/lib/store";
 import { SIGNAL_PHASES } from "@/lib/constants";
 import { emergencyCommandFeedback, isControllerOnline, sendControllerCommand, TIMING_LIMITS, type TimingKey, type AxisPlan } from "@/lib/controller";
 import { SectionCard, StatusBadge } from "@/components/shared/ui";
+import { pcuStateInfo } from "@/lib/traffic-status";
 
 const TIMING_LABELS: Record<TimingKey, string> = {
   green: "Xanh đi thẳng (hai trục)", yellow: "Vàng đi thẳng",
   left: "Xanh rẽ trái (hai trục)", allred: "Khoảng toàn đỏ",
 };
+const FUZZY_SET_NAMES_STATE4 = ["Thông thoáng", "Bình thường", "Đông xe", "Kẹt xe"];
+const finiteOrNull = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+
+/** Per-axis view of the Genio Fuzzy output; amounts are PCU when demandUnit is "pcu". */
+function fuzzyAxis(fuzzy: any, key: "A" | "B") {
+  const unit = fuzzy?.demandUnit === "pcu" ? "PCU" : "xe";
+  const raw = fuzzy?.axisMembership?.[key];
+  const membership = Array.isArray(raw) && raw.length >= 2 && raw.every((v: unknown) => typeof v === "number" && v >= 0 && v <= 1)
+    ? raw as number[] : null;
+  const names = Array.isArray(fuzzy?.inputSetNames) && membership && fuzzy.inputSetNames.length === membership.length && fuzzy?.fuzzyInputSets !== "state4"
+    ? fuzzy.inputSetNames.map(String) : FUZZY_SET_NAMES_STATE4;
+  return {
+    unit, amount: finiteOrNull(fuzzy?.directionCounts?.[key]),
+    state: pcuStateInfo(fuzzy?.axisState?.[key]),
+    observed: finiteOrNull(fuzzy?.demandComponents?.observed?.[key]),
+    predicted: finiteOrNull(fuzzy?.demandComponents?.predicted?.[key]),
+    membership, setNames: names,
+  };
+}
 const MODE_LABELS = { auto: "Tự động", manual: "Thủ công", setting: "Cài đặt tại mạch", emergency: "Khẩn cấp — toàn đỏ" };
 const AXIS_PLAN_FIELDS: { display: keyof AxisPlan; controller: keyof AxisPlan; label: string; min: number; max: number }[] = [
   { display: "greenNS", controller: "greenEW", label: "Xanh thẳng Bắc–Nam", min: 5, max: 90 },
@@ -262,18 +282,36 @@ export function SignalControl() {
 
         <div className="grid gap-3 sm:grid-cols-2">
           {([
-            { key: "B", title: "Điểm nhu cầu · Bắc–Nam", value: fuzzy?.demandB, count: fuzzy?.directionCounts?.B },
-            { key: "A", title: "Điểm nhu cầu · Đông–Tây", value: fuzzy?.demandA, count: fuzzy?.directionCounts?.A },
-          ]).map((item) => (
-            <div key={item.key} className="rounded-lg border border-border/80 p-3">
-              <p className="text-xs text-muted-foreground">{item.title}</p>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-2xl font-semibold tabular-nums">{fuzzyFresh && item.value != null ? Number(item.value).toFixed(1) : "—"}</span>
-                {fuzzyFresh && item.count != null && <span className="text-sm text-muted-foreground">{item.count} xe</span>}
+            { key: "B", title: "Điểm nhu cầu · Bắc–Nam", value: fuzzy?.demandB },
+            { key: "A", title: "Điểm nhu cầu · Đông–Tây", value: fuzzy?.demandA },
+          ] as const).map((item) => {
+            const axis = fuzzyAxis(fuzzy, item.key);
+            return (
+              <div key={item.key} className="rounded-lg border border-border/80 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">{item.title}</p>
+                  {fuzzyFresh && axis.state && <StatusBadge color={axis.state.color}>{axis.state.label}</StatusBadge>}
+                </div>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-2xl font-semibold tabular-nums">{fuzzyFresh && item.value != null ? Number(item.value).toFixed(1) : "—"}</span>
+                  {fuzzyFresh && axis.amount != null && <span className="text-sm text-muted-foreground">{axis.amount} {axis.unit}</span>}
+                </div>
+                {fuzzyFresh && (axis.observed != null || axis.predicted != null) && <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                  Quan sát {axis.observed != null ? axis.observed.toFixed(1) : "—"} · Dự báo TCN {axis.predicted != null ? axis.predicted.toFixed(1) : "không dùng"}
+                </p>}
+                {fuzzyFresh && axis.membership && <div className="mt-2 grid grid-cols-4 gap-1" aria-label="Độ thuộc các tập mờ">
+                  {axis.membership.map((mu, index) => <div key={index} title={`${axis.setNames[index]}: ${mu.toFixed(2)}`}>
+                    <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(mu * 100)}%` }} /></div>
+                    <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{axis.setNames[index]} {mu > 0 ? mu.toFixed(2).replace(".", ",") : ""}</p>
+                  </div>)}
+                </div>}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
+        {fuzzyFresh && fuzzy?.demandUnit === "pcu" && <p className="mt-2 text-xs text-muted-foreground">
+          Đầu vào là tổng PCU của trục (N<sub>ref</sub> = {fuzzy?.demandNRef?.A ?? 100} PCU), {fuzzy?.fuzzyInputSets === "state4" ? "4 tập mờ: Thông thoáng · Bình thường · Đông xe · Kẹt xe" : "5 tập mờ"}; D = 0,7·quan sát + 0,3·dự báo.
+        </p>}
 
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {[

@@ -1,6 +1,6 @@
 "use client";
 
-import { ACTIVE_CAMERA_IDS, selectedCameraView, vehicleCountLevel } from "@/lib/traffic-status";
+import { ACTIVE_CAMERA_IDS, selectedCameraView } from "@/lib/traffic-status";
 import { TrafficVotes } from "@/components/shared/TrafficVotes";
 import { CameraSnapshot } from "@/components/shared/CameraSnapshot";
 import { useMemo, useState } from "react";
@@ -148,7 +148,8 @@ export function LiveMonitoring() {
             const dir = DIRECTIONS.find((d) => d.id === cam.direction);
             const cls = isAiInput ? view.cls : "cyan";
             const displayCount = isAiInput ? view.count : null;
-            const countLevel = isAiInput ? vehicleCountLevel(displayCount) : null;
+            const countLevel = isAiInput ? view.level : null;
+            const displayPcu = isAiInput ? view.pcu : null;
             const displayLabel = isAiInput ? countLevel?.label || view.text : "Chỉ xem tham chiếu";
             const observedAt = view.observedAt;
             const ts = isAiInput && observedAt ? formatClockTime(new Date(observedAt * 1000)) : "—";
@@ -203,6 +204,7 @@ export function LiveMonitoring() {
                   <div className="absolute bottom-2 right-2 flex items-center gap-1.5 rounded bg-background/70 px-2 py-1 text-xs font-bold tabular-nums text-foreground backdrop-blur">
                     <Video className="h-3 w-3" />
                     {displayCount === null ? "—" : formatNumber(displayCount)}
+                    {displayPcu !== null && <span className="font-semibold text-primary">· {formatNumber(displayPcu)} PCU</span>}
                   </div>
 
                   {/* Expand button on hover */}
@@ -229,13 +231,14 @@ export function LiveMonitoring() {
                 {/* Footer info */}
                 <div className="grid grid-cols-2 gap-2 px-4 py-4 text-sm">
                   <div className="bg-muted/40 p-2">
-                    <div className="text-xs uppercase text-muted-foreground">Số xe AI</div>
+                    <div className="text-xs uppercase text-muted-foreground">Số xe AI · PCU</div>
                     <div className="font-bold tabular-nums text-foreground text-base">
                       {displayCount === null ? "—" : formatNumber(displayCount)}
+                      {displayPcu !== null && <span className="ml-1.5 text-primary">· {formatNumber(displayPcu)} PCU</span>}
                     </div>
                   </div>
                   <div className="min-w-0 bg-muted/40 p-2">
-                    <div className="text-xs uppercase text-muted-foreground">{countLevel ? "Mức theo số xe" : "Nhãn nhận diện"}</div>
+                    <div className="text-xs uppercase text-muted-foreground">{countLevel ? countLevel.unit === "pcu" ? "Mức theo PCU" : "Mức theo số xe" : "Nhãn nhận diện"}</div>
                     <div className="truncate font-semibold text-foreground text-sm" title={displayLabel || undefined}>{displayLabel || "Chưa có dữ liệu nhận diện"}</div>
                   </div>
                   <div className="bg-muted/40 p-2">

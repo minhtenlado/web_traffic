@@ -15,6 +15,67 @@ export const VEHICLE_COUNT_LEVELS = [
 
 export type VehicleCountLevel = (typeof VEHICLE_COUNT_LEVELS)[number];
 
+/** Genio PCU state table (TCVN 4054:2005 factors), per camera image. Defaults match settings.json. */
+export const DEFAULT_PCU_BOUNDARIES = [6, 12, 25] as const;
+export const DEFAULT_PCU_FACTORS = { car: 1, motorcycle: 0.3, bus: 2.5, truck: 2, container: 4 } as const;
+export const PCU_STATE_NAMES = ["thong_thoang", "binh_thuong", "dong_xe", "ket_xe"] as const;
+const LEVEL_TEXT = ["Thông thoáng", "Bình thường", "Đông xe", "Kẹt xe"] as const;
+const LEVEL_COLOR = ["green", "cyan", "amber", "red"] as const;
+
+export type TrafficLevel = { id: number; label: string; min: number; max: number | null; range: string;
+  color: "green" | "cyan" | "amber" | "red"; unit: "pcu" | "vehicles" };
+
+/** Accept only the published, strictly increasing integer boundaries; otherwise use the defaults. */
+export function pcuBoundaries(edgeAI: any): readonly [number, number, number] {
+  const raw = edgeAI?.pcu?.state_table?.boundaries;
+  if (Array.isArray(raw) && raw.length === 3 && raw.every(v => Number.isSafeInteger(v) && v > 0) &&
+    raw[0] < raw[1] && raw[1] < raw[2]) return [raw[0], raw[1], raw[2]];
+  return DEFAULT_PCU_BOUNDARIES;
+}
+
+export function pcuLevels(boundaries: readonly number[] = DEFAULT_PCU_BOUNDARIES): TrafficLevel[] {
+  const [b0, b1, b2] = boundaries;
+  const bands: Array<[number, number | null, string]> = [
+    [0, b0, `≤ ${b0} PCU`], [b0 + 1, b1, `${b0 + 1}–${b1} PCU`], [b1 + 1, b2, `${b1 + 1}–${b2} PCU`], [b2 + 1, null, `≥ ${b2 + 1} PCU`],
+  ];
+  return bands.map(([min, max, range], id) => ({ id, label: LEVEL_TEXT[id], min, max, range, color: LEVEL_COLOR[id], unit: "pcu" as const }));
+}
+
+export const PCU_LEVELS = pcuLevels();
+
+export function pcuLevel(pcu: number | null | undefined, boundaries: readonly number[] = DEFAULT_PCU_BOUNDARIES): TrafficLevel | null {
+  if (typeof pcu !== "number" || !Number.isSafeInteger(pcu) || pcu < 0) return null;
+  return pcuLevels(boundaries).find(level => pcu >= level.min && (level.max === null || pcu <= level.max)) ?? null;
+}
+
+function countLevelAsTraffic(count: number | null | undefined): TrafficLevel | null {
+  const level = vehicleCountLevel(count);
+  return level ? { ...level, unit: "vehicles" } : null;
+}
+
+/** PCU decides the level whenever Genio publishes it; plain counts are the fallback for old payloads. */
+export function trafficLevel(pcu: number | null | undefined, count: number | null | undefined,
+  boundaries: readonly number[] = DEFAULT_PCU_BOUNDARIES): TrafficLevel | null {
+  return pcuLevel(pcu, boundaries) ?? countLevelAsTraffic(count);
+}
+
+export function pcuStateInfo(state: unknown) {
+  const id = PCU_STATE_NAMES.indexOf(String(state) as any);
+  return id < 0 ? null : { id, key: PCU_STATE_NAMES[id], label: LEVEL_TEXT[id], color: LEVEL_COLOR[id] };
+}
+
+function validKinds(raw: any) {
+  if (!raw || typeof raw !== "object") return null;
+  const kinds: Record<string, number> = {};
+  for (const key of Object.keys(DEFAULT_PCU_FACTORS)) {
+    const value = raw[key];
+    if (value == null) continue;
+    if (!Number.isSafeInteger(value) || value < 0) return null;
+    kinds[key] = value;
+  }
+  return Object.keys(kinds).length ? kinds : null;
+}
+
 export function vehicleCountLevel(count: number | null | undefined): VehicleCountLevel | null {
   if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) return null;
   return VEHICLE_COUNT_LEVELS.find(level => count >= level.min && (level.max === null || count <= level.max)) ?? null;
@@ -77,6 +138,12 @@ export function edgeCameraView(record: any, payloadFresh: boolean, nowMs = Date.
   const observationFresh = payloadFresh && hasTimestamp && ageSeconds !== null &&
     ageSeconds <= EDGE_CAMERA_TTL_SECONDS && ["fresh", "reused"].includes(status);
   const count = observationFresh ? rawCount : null;
+  const rawPcu = Number.isSafeInteger(record?.pcu) && record.pcu >= 0 ? Number(record.pcu) : null;
+  const pcu = observationFresh ? rawPcu : null;
+  const kinds = observationFresh ? validKinds(record?.kinds) : null;
+  const ratio = Number(record?.pcu_per_vehicle);
+  const minuteState = pcuStateInfo(record?.label_proxy);
+  const minuteStateFromPcu = record?.label_source === "pcu_state_table";
   const label = stabilizationMode === "display" ? (stableFresh ? stableLabel : null)
     : observationFresh ? validRawLabel : null;
   const effectiveObservedAt = hasTimestamp ? observedAt : stableFresh ? stableAt : NaN;
@@ -97,6 +164,9 @@ export function edgeCameraView(record: any, payloadFresh: boolean, nowMs = Date.
     pendingTransition: pending || null, observedAt: Number.isFinite(effectiveObservedAt) ? effectiveObservedAt : null,
     ageSeconds: effectiveAge, status,
     labelSource: typeof record?.label_source === "string" ? record.label_source : null,
+    pcu, kinds, pcuPerVehicle: Number.isFinite(ratio) && ratio > 0 ? ratio : null,
+    // Genio's hysteresis-confirmed minute state (payload-level freshness only).
+    minuteState: payloadFresh && minuteState ? minuteState : null, minuteStateFromPcu,
   };
 }
 
@@ -135,11 +205,12 @@ export function selectedCameraView(id: string, records: Record<string, any> | nu
   edgeAI: any, nowMs = Date.now()) {
   if (edgeAI != null) {
     const view = edgeCameraView(edgeAI.cameras?.[id], edgePayloadIsFresh(edgeAI, nowMs), nowMs);
-    const text = view.labelInfo?.text || (!view.fresh ? view.available ? "Dữ liệu AI đã cũ" : "Chưa có kết quả AI"
+    const level = trafficLevel(view.pcu, view.count, pcuBoundaries(edgeAI));
+    const text = view.labelInfo?.text || (level ? (level.unit === "pcu" ? level.label : `${level.label} · theo số xe (chưa có PCU)`) : "") || (!view.fresh ? view.available ? "Dữ liệu AI đã cũ" : "Chưa có kết quả AI"
       : view.stabilizationMode === "display" ? view.stabilizationText || "Đang xác nhận nhãn"
       : view.count !== null ? "Đã đếm xe · chưa có nhãn YOLO" : "Chưa có nhãn YOLO");
-    return { ...view, ready: view.label !== null, text,
-      cls: view.labelInfo?.cls || (!view.fresh && view.available ? "amber" as const : "cyan" as const),
+    return { ...view, level, ready: view.label !== null, text,
+      cls: view.labelInfo?.cls || level?.color || (!view.fresh && view.available ? "amber" as const : "cyan" as const),
       source: "edge" as const, aggregation: null };
   }
   const record = records?.[id];
@@ -147,7 +218,7 @@ export function selectedCameraView(id: string, records: Record<string, any> | nu
   const label = legacy.label ? LEGACY_DISPLAY_CLASS[legacy.label] ?? null : null;
   const observedAt = Number(record?.last_update);
   const at = Number.isFinite(observedAt) && observedAt > 0 && observedAt <= nowMs / 1000 ? observedAt : null;
-  return { ...edgeCameraView(null, false, nowMs), ...legacy, label,
+  return { ...edgeCameraView(null, false, nowMs), ...legacy, label, level: countLevelAsTraffic(legacy.count),
     labelInfo: label ? EDGE_TRAFFIC_LABELS[label] : null, text: label ? EDGE_TRAFFIC_LABELS[label].text : legacy.text,
     cls: label ? EDGE_TRAFFIC_LABELS[label].cls : legacy.cls,
     source: "legacy" as const, available: at !== null, observedAt: at,
@@ -158,7 +229,7 @@ export function buildRouteStats(records: Record<string, any>, nowMs = Date.now()
   return DIRECTIONS.map(direction => {
     const cameras = CAMERAS.filter(c => c.direction === direction.id && c.aiInput);
     const views = cameras.map(c => selectedCameraView(c.id, records, edgeAI, nowMs));
-    type RouteState = { severity: number; text: string; color: "green" | "amber" | "red" | "cyan"; source: "count" | "classifier" };
+    type RouteState = { severity: number; text: string; color: "green" | "amber" | "red" | "cyan"; source: "pcu" | "count" | "classifier" };
     const states: RouteState[] = [];
     views.forEach(view => {
       // Keep a valid classifier state when present; otherwise show the requested count-derived band.
@@ -167,16 +238,19 @@ export function buildRouteStats(records: Record<string, any>, nowMs = Date.now()
           text: view.labelInfo?.text || "Chưa rõ", color: view.labelInfo?.cls || "cyan", source: "classifier" });
         return;
       }
-      const countLevel = vehicleCountLevel(view.count);
-      if (countLevel) states.push({ severity: countLevel.id, text: countLevel.label, color: countLevel.color, source: "count" });
+      const level = view.level;
+      if (level) states.push({ severity: level.id, text: level.label, color: level.color, source: level.unit === "pcu" ? "pcu" : "count" });
     });
     const worst = states.sort((a, b) => b.severity - a.severity)[0] ?? null;
     const severity = worst?.severity ?? null;
     const coverage = views.filter(view => view.count !== null).length;
+    const pcuViews = views.filter(view => view.pcu !== null);
     return {
       id: direction.id, name: direction.name, cameras: cameras.map(c => c.name),
       isReference: cameras.length === 0,
       vehicleCount: views.reduce((sum, v) => sum + (v.count ?? 0), 0),
+      pcu: pcuViews.length ? pcuViews.reduce((sum, v) => sum + (v.pcu ?? 0), 0) : null,
+      pcuCoverage: pcuViews.length,
       hasData: coverage > 0, hasStatus: worst !== null,
       coverage, expectedCameras: cameras.length, statusSource: worst?.source ?? null,
       // Worst per-camera display level. Never classify the sum across distinct camera images.
@@ -191,15 +265,20 @@ export function buildCameraAlerts(records: Record<string, any>, previous: any[],
   return ACTIVE_CAMERA_IDS.flatMap(id => {
     const view = selectedCameraView(id, records, edgeAI, nowMs);
     const error = (edgeAI != null || !!records[id]) && !view.fresh;
-    const congestion = view.ready && (view.label === "Ket_nang" || view.label === "Ket_nhe");
+    const classifierCongestion = view.ready && (view.label === "Ket_nang" || view.label === "Ket_nhe");
+    // Genio's minute state already has hysteresis, so a single busy image cannot raise an alert.
+    const pcuJam = !error && view.minuteStateFromPcu && view.minuteState?.key === "ket_xe";
+    const congestion = classifierCongestion || pcuJam;
     if (!error && !congestion) return [];
     const key = `alert-${id}-${error ? "err" : "cong"}`;
     const old = previous.find(a => a.id === key);
     const sourceAt = (view.observedAt ?? 0) * 1000;
     const estimatedAt = sourceAt > 0 ? error ? sourceAt + CAMERA_TTL_SECONDS * 1000 : sourceAt : nowMs;
+    const mild = error || (!pcuJam && view.label === "Ket_nhe");
+    const congestionText = pcuJam ? `Kẹt xe (trạng thái PCU ổn định${view.pcu !== null ? ` · ảnh mới ${view.pcu} PCU` : ""})` : view.text;
     return [{ id: key, type: error ? "camera_error" : "congestion", label: error ? "Dữ liệu camera" : "Giao thông đông",
-      color: error || view.label === "Ket_nhe" ? "amber" : "red", severity: error || view.label === "Ket_nhe" ? "warning" : "critical",
-      message: `${CAMERAS.find(c => c.id === id)?.name}: ${view.text}`,
+      color: mild ? "amber" : "red", severity: mild ? "warning" : "critical",
+      message: `${CAMERAS.find(c => c.id === id)?.name}: ${error ? view.text : congestionText}`,
       timestamp: old?.timestamp ?? new Date(Math.min(estimatedAt, nowMs)).toISOString(), acknowledged: old?.acknowledged ?? false, camera: id }];
   });
 }

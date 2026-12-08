@@ -155,6 +155,7 @@ function CameraPopup({
   const displayText = cam.aiInput ? text : "Chỉ xem ảnh tham chiếu";
   const displayCls = cam.aiInput ? cls : "cyan";
   const count = cam.aiInput ? view.count : null;
+  const pcu = cam.aiInput ? view.pcu : null;
   const ts = cam.aiInput && view.observedAt ? new Date(view.observedAt * 1000).toLocaleTimeString("vi-VN") : "—";
   const colors = STATUS_COLORS[displayCls] || STATUS_COLORS.cyan;
 
@@ -228,8 +229,8 @@ function CameraPopup({
             <span className="mt-0.5 text-sm font-bold text-foreground">{dir?.short || "—"}</span>
           </div>
           <div className="flex flex-col items-center justify-center bg-card/95 p-3">
-            <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Số xe</span>
-            <span className="mt-0.5 text-sm font-bold tabular-nums text-foreground">{count === null ? "—" : formatNumber(count ?? 0)}</span>
+            <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Số xe · PCU</span>
+            <span className="mt-0.5 text-sm font-bold tabular-nums text-foreground">{count === null ? "—" : formatNumber(count ?? 0)}{pcu !== null && <span className="text-primary"> · {formatNumber(pcu)}</span>}</span>
           </div>
           <div className="flex flex-col items-center justify-center bg-card/95 p-3">
             <span className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">Cập nhật</span>
