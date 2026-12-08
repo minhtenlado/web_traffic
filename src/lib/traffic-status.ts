@@ -77,6 +77,11 @@ export function edgeCameraView(record: any, payloadFresh: boolean, nowMs = Date.
   const observationFresh = payloadFresh && hasTimestamp && ageSeconds !== null &&
     ageSeconds <= EDGE_CAMERA_TTL_SECONDS && ["fresh", "reused"].includes(status);
   const count = observationFresh ? rawCount : null;
+  // Xe con quy đổi (PCE, xe con = 1) của ảnh mới nhất và hệ số cơ cấu k trong cửa sổ trượt.
+  const rawPce = Number(record?.pce);
+  const pce = count !== null && record?.pce != null && Number.isFinite(rawPce) && rawPce >= 0 ? rawPce : null;
+  const rawMix = Number(record?.pce_mix?.k);
+  const mixFactor = record?.pce_mix?.k != null && Number.isFinite(rawMix) && rawMix > 0 ? rawMix : null;
   const label = stabilizationMode === "display" ? (stableFresh ? stableLabel : null)
     : observationFresh ? validRawLabel : null;
   const effectiveObservedAt = hasTimestamp ? observedAt : stableFresh ? stableAt : NaN;
@@ -89,7 +94,7 @@ export function edgeCameraView(record: any, payloadFresh: boolean, nowMs = Date.
     : pending?.state ? `Đang xác nhận (${pending.count}/${pending.required} ảnh)`
     : "Chưa đủ ảnh xác nhận";
   return {
-    available, fresh, count, label, newObservation: observationFresh && status === "fresh", labelInfo: label ? EDGE_TRAFFIC_LABELS[label] : null,
+    available, fresh, count, pce, mixFactor, label, newObservation: observationFresh && status === "fresh", labelInfo: label ? EDGE_TRAFFIC_LABELS[label] : null,
     rawLabel: validRawLabel, rawLabelInfo: validRawLabel ? EDGE_TRAFFIC_LABELS[validRawLabel] : null,
     stableLabel, stableLabelInfo: stableLabel ? EDGE_TRAFFIC_LABELS[stableLabel] : null,
     stableConfidence: Number.isFinite(stability?.stable_confidence) && stability.stable_confidence >= 0 && stability.stable_confidence <= 1 ? Number(stability.stable_confidence) : null,

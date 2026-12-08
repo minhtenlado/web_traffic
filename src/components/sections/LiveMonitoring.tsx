@@ -233,6 +233,11 @@ export function LiveMonitoring() {
                     <div className="font-bold tabular-nums text-foreground text-base">
                       {displayCount === null ? "—" : formatNumber(displayCount)}
                     </div>
+                    {isAiInput && view.pce !== null && (
+                      <div className="text-xs tabular-nums text-muted-foreground" title="Xe con quy đổi (PCE, xe con = 1) của ảnh mới nhất">
+                        ≈ {view.pce.toFixed(1)} PCE{view.mixFactor !== null ? ` · k ${view.mixFactor.toFixed(2)}` : ""}
+                      </div>
+                    )}
                   </div>
                   <div className="min-w-0 bg-muted/40 p-2">
                     <div className="text-xs uppercase text-muted-foreground">{countLevel ? "Mức theo số xe" : "Nhãn nhận diện"}</div>

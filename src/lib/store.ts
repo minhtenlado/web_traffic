@@ -113,6 +113,17 @@ interface TrafficState {
     phaseMapping?: Record<string, string>;
     cameraCounts?: Record<string, number>;
     directionCounts?: Record<string, number>;
+    // Nhu cầu theo xe con quy đổi (PCE, xe con = 1); "count" là bản theo số xe cũ.
+    demandUnit?: "pce" | "count";
+    demandUnitLabel?: string;
+    directionPce?: Record<string, number>;
+    demandNRef?: Record<string, number>;
+    cameraDemand?: Record<string, number>;
+    tcnDemand?: Record<string, number> | null;
+    mixFactor?: Record<string, number>;
+    mixFactorSource?: Record<string, string>;
+    pceCoefficients?: Record<string, number>;
+    pceCoefficientSource?: string;
     plan?: { greenNS?: number; greenEW?: number; leftNS?: number; leftEW?: number; yellow?: number; allred?: number };
     appliedPlan?: { greenNS?: number; greenEW?: number; leftNS?: number; leftEW?: number; yellow?: number; allred?: number };
     currentPlan?: { greenNS?: number; greenEW?: number; leftNS?: number; leftEW?: number; yellow?: number; allred?: number };

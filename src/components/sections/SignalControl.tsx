@@ -149,6 +149,12 @@ export function SignalControl() {
     : fuzzy?.planStatus === "QUEUED" || fuzzy?.planStatus === "SHADOW_READY" || fuzzy?.planStatus?.startsWith("WAITING") ? "amber"
       : fuzzy?.planStatus?.startsWith("READY") ? "green" : "amber";
   const fuzzyFresh = !!fuzzy?.timestamp && Date.now() - fuzzy.timestamp * 1000 < 30000;
+  const usesPce = fuzzy?.demandUnit === "pce";
+  const PCE_KIND_LABELS: Record<string, string> = { motorcycle: "xe máy", car: "xe con", bus: "xe buýt", truck: "xe tải" };
+  const pceCoefficientText = usesPce && fuzzy?.pceCoefficients
+    ? ["motorcycle", "car", "bus", "truck"].filter((kind) => Number.isFinite(Number(fuzzy.pceCoefficients?.[kind])))
+      .map((kind) => `${PCE_KIND_LABELS[kind]} ${String(fuzzy.pceCoefficients?.[kind]).replace(".", ",")}`).join(" · ")
+    : "";
   const fuzzyControlMode = fuzzyControl?.mode || "AUTO";
   const fuzzyOverrideAcknowledged = fuzzyFresh && fuzzyControlMode === "MANUAL_OVERRIDE" && fuzzy?.controlMode === "MANUAL_OVERRIDE";
   const fuzzyOverrideConfirmed = fuzzyOverrideAcknowledged && fuzzy?.planStatus !== "QUEUED";
@@ -261,19 +267,33 @@ export function SignalControl() {
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          {([
-            { key: "B", title: "Điểm nhu cầu · Bắc–Nam", value: fuzzy?.demandB, count: fuzzy?.directionCounts?.B },
-            { key: "A", title: "Điểm nhu cầu · Đông–Tây", value: fuzzy?.demandA, count: fuzzy?.directionCounts?.A },
-          ]).map((item) => (
-            <div key={item.key} className="rounded-lg border border-border/80 p-3">
-              <p className="text-xs text-muted-foreground">{item.title}</p>
-              <div className="mt-1 flex items-baseline justify-between gap-2">
-                <span className="text-2xl font-semibold tabular-nums">{fuzzyFresh && item.value != null ? Number(item.value).toFixed(1) : "—"}</span>
-                {fuzzyFresh && item.count != null && <span className="text-sm text-muted-foreground">{item.count} xe</span>}
+          {(["B", "A"] as const).map((axis) => {
+            const value = axis === "A" ? fuzzy?.demandA : fuzzy?.demandB;
+            const count = fuzzy?.directionCounts?.[axis];
+            const pce = usesPce ? fuzzy?.directionPce?.[axis] : undefined;
+            const nRef = fuzzy?.demandNRef?.[axis];
+            const k = usesPce ? fuzzy?.mixFactor?.[axis] : undefined;
+            return (
+              <div key={axis} className="rounded-lg border border-border/80 p-3">
+                <p className="text-xs text-muted-foreground">Điểm nhu cầu · {axis === "A" ? "Đông–Tây" : "Bắc–Nam"}</p>
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="text-2xl font-semibold tabular-nums">{fuzzyFresh && value != null ? Number(value).toFixed(1) : "—"}</span>
+                  {fuzzyFresh && (pce != null || count != null) && <span className="text-sm tabular-nums text-muted-foreground">
+                    {pce != null ? `${Number(pce).toFixed(1)} PCE` : ""}{pce != null && count != null ? " · " : ""}{count != null ? `${count} xe` : ""}
+                  </span>}
+                </div>
+                {fuzzyFresh && (nRef != null || k != null) && <p className="mt-1 text-xs tabular-nums text-muted-foreground">
+                  {nRef != null ? `Mốc chuẩn hóa ${Number(nRef).toFixed(1)} ${usesPce ? "PCE" : "xe"}` : ""}
+                  {k != null ? ` · hệ số cơ cấu k ${Number(k).toFixed(2)}` : ""}
+                </p>}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
+        {fuzzyFresh && usesPce && <p className="mt-3 text-xs text-muted-foreground">
+          Nhu cầu tính theo xe con quy đổi (PCE, xe con = 1){pceCoefficientText ? `: ${pceCoefficientText}` : ""}.
+          {" "}TCN dự báo số xe, sau đó nhân hệ số cơ cấu k của 15 phút gần nhất để ra PCE dự báo.
+        </p>}
 
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {[

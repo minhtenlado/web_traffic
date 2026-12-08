@@ -336,3 +336,18 @@ test('trend chart back-fills an hour from Genio minute history, summed per direc
   assert.deepEqual(merged.map(p => p.timestamp), [1940, 1990, 2010]);
   assert.deepEqual(status.mergeTrafficTrend(points, []).map(p => p.timestamp), [1940, 2000]);
 });
+test('edge camera view exposes PCE and mix factor only for fresh observations', () => {
+  const fresh = status.edgeCameraView({ status: 'fresh', observed_at: 999, vehicle_count: 20,
+    kinds: { car: 5, motorcycle: 15, bus: 0, truck: 0 }, pce: 9.5, pce_mix: { k: 0.6123 } }, true, 1_000_000);
+  assert.equal(fresh.count, 20);
+  assert.equal(fresh.pce, 9.5);
+  assert.equal(fresh.mixFactor, 0.6123);
+  const stale = status.edgeCameraView({ status: 'stale', observed_at: 999, vehicle_count: 20, pce: 9.5 }, true, 1_000_000);
+  assert.equal(stale.pce, null);
+  const legacy = status.edgeCameraView({ status: 'fresh', observed_at: 999, vehicle_count: 20 }, true, 1_000_000);
+  assert.equal(legacy.pce, null);
+  assert.equal(legacy.mixFactor, null);
+  const bad = status.edgeCameraView({ status: 'fresh', observed_at: 999, vehicle_count: 3, pce: -1, pce_mix: { k: 0 } }, true, 1_000_000);
+  assert.equal(bad.pce, null);
+  assert.equal(bad.mixFactor, null);
+});
