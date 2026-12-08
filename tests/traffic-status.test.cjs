@@ -215,7 +215,7 @@ test('count-only edge results are described as count data, not an unclassified Y
   const countOnly = { status: 'fresh', observed_at: 999, vehicle_count: 30 };
   const view = status.selectedCameraView('cam_01', null, edgePayload({ cam_01: countOnly }), now);
   assert.equal(view.count, 30);
-  assert.equal(view.text, 'Đông xe · theo số xe (chưa có PCU)');
+  assert.equal(view.text, 'Đã đếm xe · chưa có nhãn YOLO');
   assert.doesNotMatch(view.text, /Chưa phân loại/);
 });
 test('route statistics use per-camera count bands and coverage while YOLO labels are unavailable', () => {
@@ -335,27 +335,4 @@ test('trend chart back-fills an hour from Genio minute history, summed per direc
   const merged = status.mergeTrafficTrend(points, live);
   assert.deepEqual(merged.map(p => p.timestamp), [1940, 1990, 2010]);
   assert.deepEqual(status.mergeTrafficTrend(points, []).map(p => p.timestamp), [1940, 2000]);
-});
-
-test('PCU levels follow the 4-state table (<=6, 7-12, 13-25, >=26) and honor published boundaries', () => {
-  assert.equal(status.pcuLevel(6).id, 0); assert.equal(status.pcuLevel(7).id, 1);
-  assert.equal(status.pcuLevel(12).id, 1); assert.equal(status.pcuLevel(13).id, 2);
-  assert.equal(status.pcuLevel(25).id, 2); assert.equal(status.pcuLevel(26).id, 3);
-  assert.equal(status.pcuLevel(null), null); assert.equal(status.pcuLevel(-1), null);
-  const b = status.pcuBoundaries({ pcu: { state_table: { boundaries: [5, 10, 20] } } });
-  assert.equal(b.join(','), '5,10,20');
-  assert.equal(status.pcuBoundaries({ pcu: { state_table: { boundaries: [10, 5, 20] } } }).join(','), '6,12,25');
-  assert.equal(status.trafficLevel(8, 40).unit, 'pcu');
-  assert.equal(status.trafficLevel(null, 40).unit, 'vehicles');
-});
-test('fresh PCU payload drives the camera level, route PCU sum and congestion alert', () => {
-  const cam = (pcu, label) => ({ status: 'fresh', observed_at: 999, vehicle_count: 20, pcu, label_proxy: label,
-    label_source: 'pcu_state_table', kinds: { car: 10, motorcycle: 10, bus: 0, truck: 0, container: 0 } });
-  const payload = edgePayload({ cam_02: cam(9, 'binh_thuong'), cam_04: cam(30, 'ket_xe') });
-  const view = status.selectedCameraView('cam_04', null, payload, now);
-  assert.equal(view.level.unit, 'pcu'); assert.equal(view.level.id, 3); assert.equal(view.pcu, 30);
-  const route = status.buildRouteStats({}, now, payload).find(r => r.id === 'dien_bien_phu');
-  assert.equal(route.pcu, 39);
-  const alerts = status.buildCameraAlerts({}, [], now, payload);
-  assert.ok(alerts.some(a => a.cameraId === 'cam_04' || String(a.id).includes('cam_04')));
 });

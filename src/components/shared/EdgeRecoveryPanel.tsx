@@ -6,7 +6,7 @@ import { CartesianGrid, Line, LineChart, ReferenceArea, ReferenceLine, Responsiv
 import { CAMERAS } from "@/lib/constants";
 import { edgeHistoryProgress } from "@/lib/edge-forecast";
 import { alignForecastComparisonToHistory, edgeHistoryQuality, edgeSystemHealth, MINUTE_CAMERA_IDS, readEdgeCurrentCount, readEdgeForecastComparison, readEdgeMinuteForecast, selectDisplayMinuteForecast, type EdgeMinuteHistoryPoint, type ReadyMinuteForecast } from "@/lib/edge-quality";
-import { evaluateVehicleCountForecast, pcuBoundaries, trafficLevel, VEHICLE_COUNT_LEVELS } from "@/lib/traffic-status";
+import { evaluateVehicleCountForecast, VEHICLE_COUNT_LEVELS, vehicleCountLevel } from "@/lib/traffic-status";
 import { HISTORY_FULL_DAY, HISTORY_RANGE_HOURS, historyDays, historyRangeSeries, parseHistoryResponse, type HistoryRow } from "@/lib/history-range";
 import { SectionCard } from "./ui";
 
@@ -285,13 +285,10 @@ function ForecastComparison({ data, history, edgeAI, forecast, nowMs }: {
 
 export function EdgeMinuteForecastPanel({ data, history, nowMs }: { data: any; history: EdgeMinuteHistoryPoint[]; nowMs: number }) {
   const forecast = readEdgeMinuteForecast(data, nowMs);
-  const boundaries = pcuBoundaries(data);
-  const hasPcu = forecast.points.some(point => MINUTE_CAMERA_IDS.some(id => typeof point[`${id}_pcu`] === "number"));
   const convertedPoints = forecast.points.map(point => ({
     horizon: point.horizon,
-    ...Object.fromEntries(MINUTE_CAMERA_IDS.map(id => [id, trafficLevel(point[`${id}_pcu`], point[id], boundaries)?.id ?? null])),
+    ...Object.fromEntries(MINUTE_CAMERA_IDS.map(id => [id, vehicleCountLevel(point[id])?.id ?? null])),
   }));
-  const pcuRows = hasPcu ? [5, 15, 30].map(h => forecast.points.find(point => point.horizon === h)).filter(Boolean) as typeof forecast.points : [];
   return <SectionCard title="Dự báo số xe theo phút" icon={Brain}>
     <EdgeRecoverySummary data={data} nowMs={nowMs} />
     {forecast.ready ? <>
@@ -302,17 +299,7 @@ export function EdgeMinuteForecastPanel({ data, history, nowMs }: { data: any; h
       </LineChart></ResponsiveContainer></div>
       <div className="mt-3 flex flex-wrap gap-4 text-xs text-muted-foreground">{MINUTE_CAMERA_IDS.map((id, i) => <span key={id} className="inline-flex items-center gap-2"><span className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: COLORS[i] }} />{CAMERAS.find(camera => camera.id === id)?.name || id}</span>)}</div>
       <div className="mt-6 border-t border-border/70 pt-5">
-        <h3 className="font-semibold">Mức ùn tắc dự báo {hasPcu ? "(theo PCU dự báo)" : "(theo số xe)"}</h3>
-        {pcuRows.length > 0 && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[520px] text-sm">
-          <thead><tr className="border-b border-border text-left text-xs text-muted-foreground"><th className="px-3 py-2 font-medium">Camera</th>{pcuRows.map(row => <th key={row.horizon} className="px-3 py-2 font-medium">+{row.horizon} phút</th>)}</tr></thead>
-          <tbody>{MINUTE_CAMERA_IDS.filter(id => pcuRows.some(row => typeof row[`${id}_pcu`] === "number")).map(id => <tr key={id} className="border-b border-border/60 last:border-0">
-            <td className="px-3 py-2">{CAMERAS.find(camera => camera.id === id)?.name || id}</td>
-            {pcuRows.map(row => {
-              const level = trafficLevel(row[`${id}_pcu`], row[id], boundaries);
-              return <td key={row.horizon} className="whitespace-nowrap px-3 py-2 tabular-nums">{row[id]} xe · <strong>{row[`${id}_pcu`] ?? "—"} PCU</strong>{level ? <span className="ml-1 text-muted-foreground">· {level.label}</span> : null}</td>;
-            })}
-          </tr>)}</tbody>
-        </table></div>}
+        <h3 className="font-semibold">Mức ùn tắc dự báo</h3>
         <div role="img" aria-label="Mức ùn tắc dự báo 30 phút cho 5 camera" className="mt-3 h-[300px]"><ResponsiveContainer width="100%" height="100%"><LineChart data={convertedPoints}>
           <CartesianGrid stroke="var(--border)" strokeDasharray="3 5" vertical={false} /><XAxis dataKey="horizon" type="number" domain={[1, 30]} ticks={[1, 5, 15, 30]} tickFormatter={value => `+${value} phút`} /><YAxis type="number" domain={[0, 3]} ticks={VEHICLE_COUNT_LEVELS.map(level => level.id)} allowDecimals={false} width={108} tickFormatter={value => VEHICLE_COUNT_LEVELS.find(level => level.id === Number(value))?.label || ""} />
           <Tooltip labelFormatter={value => `Sau ${value} phút`} formatter={value => {

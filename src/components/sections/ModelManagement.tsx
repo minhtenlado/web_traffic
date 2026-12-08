@@ -10,8 +10,7 @@ import { CurrentWeatherCard } from "@/components/shared/CurrentWeatherCard";
 import { EdgeMinuteForecastPanel } from "@/components/shared/EdgeRecoveryPanel";
 import { edgeForecastHistoryCanRetain, edgeForecastIssuedAt, edgeForecastSession, edgeHistoryProgress, edgeTcnRecovery, groupEdgeForecasts } from "@/lib/edge-forecast";
 import { usesMinuteCountForecast } from "@/lib/edge-quality";
-import { selectedCameraView } from "@/lib/traffic-status";
-import { PcuBreakdown, PcuConfigCard } from "@/components/shared/PcuBreakdown";
+import { selectedCameraView, vehicleCountLevel } from "@/lib/traffic-status";
 
 const FORECAST_CAMERA_IDS = ["cam_01", "cam_02", "cam_03", "cam_04"] as const;
 const FORECAST_COLORS = ["#38bdf8", "#fb923c", "#4ade80", "#c084fc"];
@@ -140,21 +139,17 @@ export function ModelManagement() {
 
     <CurrentWeatherCard title="Thời tiết hiện tại" />
 
-    <PcuConfigCard edgeAI={edgeAI} />
-
     <SectionCard title="Nhận dạng từ camera" icon={Camera}>
       {cameras.length ? <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {cameras.map(([id]: [string, any]) => {
           const camera = selectedCameraView(id, null, edgeAI, now * 1000);
-          const countLevel = camera.level;
+          const countLevel = vehicleCountLevel(camera.count);
           const labelText = countLevel?.label || camera.text;
           const cameraFresh = camera.fresh;
           return <article key={id} className="rounded-lg border border-border/80 bg-background/35 p-4">
             <div className="flex items-start justify-between gap-3"><div><h3 className="font-semibold">{CAMERAS.find((item) => item.id === id)?.name || id.replace("_", " ")}</h3><p className="text-xs text-muted-foreground">{CAMERAS.find((item) => item.id === id)?.label || ""}</p></div><StatusBadge color={cameraFresh ? "green" : "amber"}>{cameraFresh ? "Ảnh mới" : "Đang chờ"}</StatusBadge></div>
-            <div className="mt-4 flex items-end justify-between border-t border-border/70 pt-3"><div><p className="text-xs text-muted-foreground">{countLevel ? countLevel.unit === "pcu" ? "Mức độ theo PCU" : "Mức độ theo số xe" : `Tình trạng${camera.stabilizationMode === "display" ? " ổn định" : " nhận diện"}`}</p><p className="mt-1 text-lg font-semibold">{labelText}</p></div><div className="text-right text-sm tabular-nums"><p>{camera.count ?? "—"}<span className="ml-1 text-sm text-muted-foreground">xe</span></p>{camera.pcu !== null && <p className="font-semibold text-primary">{camera.pcu}<span className="ml-1 font-normal text-muted-foreground">PCU</span></p>}</div></div>
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3"><p className="text-xs text-muted-foreground">Ngưỡng</p>{countLevel ? <StatusBadge color={countLevel.color}>ID {countLevel.id} · {countLevel.range}</StatusBadge> : <span className="text-sm text-muted-foreground">—</span>}</div>
-            {camera.minuteState && <div className="mt-2 flex flex-wrap items-center justify-between gap-2"><p className="text-xs text-muted-foreground">Trạng thái phút (ổn định)</p><StatusBadge color={camera.minuteState.color}>{camera.minuteState.label}</StatusBadge></div>}
-            <PcuBreakdown kinds={camera.kinds} className="mt-3 border-t border-border/60 pt-3" />
+            <div className="mt-4 flex items-end justify-between border-t border-border/70 pt-3"><div><p className="text-xs text-muted-foreground">{countLevel ? "Mức độ theo số xe" : `Tình trạng${camera.stabilizationMode === "display" ? " ổn định" : " nhận diện"}`}</p><p className="mt-1 text-lg font-semibold">{labelText}</p></div><p className="text-right text-sm tabular-nums">{camera.count ?? "—"}<span className="ml-1 text-sm text-muted-foreground">xe</span></p></div>
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-3"><p className="text-xs text-muted-foreground">Mức ID</p>{countLevel ? <StatusBadge color={countLevel.color}>ID {countLevel.id} · {countLevel.range}</StatusBadge> : <span className="text-sm text-muted-foreground">—</span>}</div>
           </article>;
         })}
       </div> : <p className="rounded-lg border border-dashed border-border p-5 text-sm text-muted-foreground">Chưa nhận được kết quả nhận dạng mới.</p>}
