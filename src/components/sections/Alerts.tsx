@@ -269,7 +269,7 @@ function AlertRow({
           ) : SYSTEM_TYPES.has(alert.type) ? (
             <span className="inline-flex items-center gap-1">
               {alert.type === "system_ai" ? <Radio className="h-3 w-3" /> : <TrafficCone className="h-3 w-3" />}
-              {alert.type === "system_ai" ? "Genio 350" : "STM32"}
+              {alert.type === "system_ai" ? "Genio 350" : "Trụ đèn"}
             </span>
           ) : null}
           <span className="inline-flex items-center gap-1 tabular-nums">

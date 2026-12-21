@@ -224,7 +224,8 @@ export function controllerLinkStatus(status: any, nowMs = Date.now()) {
   };
 }
 
-/** Alerts for lost links: Genio AI processor and STM32 signal head. Shown first in the list. */
+/** Alerts for lost links: Genio AI processor and the signal head. Shown first in the list.
+ * User-facing text says "trụ đèn", never the MCU model: signal heads use different controllers. */
 export function buildSystemAlerts(edgeAI: any, controllerStatus: any, previous: any[], nowMs = Date.now()) {
   const alerts: any[] = [];
   const keep = (id: string, sinceMs: number | null) => {
@@ -247,8 +248,8 @@ export function buildSystemAlerts(edgeAI: any, controllerStatus: any, previous: 
     const message = !ctrl.serviceOnline
       ? "Trụ đèn không phản hồi: bộ điều khiển trên Genio không gửi trạng thái, không xác định được trụ đèn"
       : ctrl.uartConnected === false
-        ? `Trụ đèn không phản hồi: mất kết nối UART với STM32${ctrl.reconnectCount ? ` (đã thử lại ${ctrl.reconnectCount} lần)` : ""}, kiểm tra cáp USB–UART`
-        : "Trụ đèn không phản hồi: STM32 không gửi telemetry mới";
+        ? `Trụ đèn không phản hồi: mất kết nối UART với trụ đèn${ctrl.reconnectCount ? ` (đã thử lại ${ctrl.reconnectCount} lần)` : ""}, kiểm tra cáp USB–UART`
+        : "Trụ đèn không phản hồi: không nhận được trạng thái mới từ trụ đèn";
     const lastSeen = Number(controllerStatus?.lastSeen);
     const since = Number.isFinite(lastSeen) && lastSeen > 0 ? (lastSeen + STM32_ONLINE_SECONDS) * 1000 : null;
     alerts.push({ id, type: "signal_error", label: "Trụ đèn", color: "red", severity: "critical", message,

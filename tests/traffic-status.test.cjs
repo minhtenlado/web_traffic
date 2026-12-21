@@ -367,6 +367,8 @@ test('system alerts fire for a lost Genio AI link and an unresponsive STM32, and
     [['alert-system-genio', 'system_ai', 'critical'], ['alert-system-stm32', 'signal_error', 'critical']]);
   assert.match(alerts[0].message, /Bộ xử lý AI .*mất kết nối/);
   assert.match(alerts[1].message, /UART .*4590/);
+  // Signal heads use different MCUs: the text names the signal head, not the chip.
+  assert.ok(alerts.every(a => !/STM32/.test(a.message)));
   // Genio went stale when its payload aged past the 30 s TTL.
   assert.equal(alerts[0].timestamp, new Date((now - 120 + 30) * 1000).toISOString());
 
