@@ -7,6 +7,7 @@ import { useTrafficStore } from "@/lib/store";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatLongDate, formatClockTime } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+import { genioLinkStatus, controllerLinkStatus } from "@/lib/traffic-status";
 
 const SECTION_TITLES: Record<string, { title: string }> = {
   dashboard: { title: "Tổng quan" },
@@ -43,14 +44,9 @@ export function Header() {
 
   const meta = SECTION_TITLES[activeSection] || SECTION_TITLES.dashboard;
   const nowSeconds = (time?.getTime() ?? Date.now()) / 1000;
-  const edgeGeneratedAt = Number(edgeAI?.generated_at);
-  const genioOnline = edgeAI?.status?.online === true && Number.isFinite(edgeGeneratedAt) &&
-    nowSeconds >= edgeGeneratedAt && nowSeconds - edgeGeneratedAt <= 30;
-  const controllerLastSeen = Number(controllerStatus?.lastSeen);
-  const controllerAge = nowSeconds - controllerLastSeen;
-  const stm32Online = controllerStatus?.online === true && Number.isFinite(controllerLastSeen) &&
-    controllerAge >= -2 && controllerAge < 10;
-  const stm32Fresh = stm32Online && controllerAge < 3;
+  // Same predicates as the system alerts, so the badges and the alert list always agree.
+  const genioOnline = genioLinkStatus(edgeAI, nowSeconds * 1000).online;
+  const { stm32Online, stm32Fresh } = controllerLinkStatus(controllerStatus, nowSeconds * 1000);
 
   return (
     <header className="sticky top-0 z-20 flex h-[72px] items-center justify-between gap-3 border-b border-border bg-background/95 px-4 sm:px-6">

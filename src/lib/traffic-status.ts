@@ -192,6 +192,80 @@ export function buildRouteStats(records: Record<string, any>, nowMs = Date.now()
   });
 }
 
+/** Controller service publishes /traffic/controllerStatus about once a second. */
+export const CONTROLLER_STATUS_TTL_SECONDS = 30;
+/** STM32 telemetry older than this is "chưa phản hồi" (same thresholds as the header badge). */
+export const STM32_ONLINE_SECONDS = 10;
+export const STM32_FRESH_SECONDS = 3;
+
+function ageOf(seconds: unknown, nowMs: number) {
+  const at = Number(seconds);
+  return Number.isFinite(at) && at > 0 ? nowMs / 1000 - at : null;
+}
+
+/** Genio AI link: fresh edge payload within EDGE_TTL_SECONDS. */
+export function genioLinkStatus(edgeAI: any, nowMs = Date.now()) {
+  return { online: edgePayloadIsFresh(edgeAI, nowMs), ageSeconds: ageOf(edgeAI?.generated_at, nowMs),
+    known: edgeAI != null };
+}
+
+/** Controller service (on the Genio) and the STM32 signal head behind it. */
+export function controllerLinkStatus(status: any, nowMs = Date.now()) {
+  const serviceAge = ageOf(status?.timestamp, nowMs);
+  const stm32Age = ageOf(status?.lastSeen, nowMs);
+  const serviceOnline = serviceAge !== null && serviceAge >= -2 && serviceAge <= CONTROLLER_STATUS_TTL_SECONDS;
+  const stm32Online = status?.online === true && stm32Age !== null && stm32Age >= -2 && stm32Age < STM32_ONLINE_SECONDS;
+  const reconnects = Number(status?.reconnectCount);
+  return {
+    known: status != null, serviceOnline, serviceAge, stm32Online, stm32Age,
+    stm32Fresh: stm32Online && stm32Age !== null && stm32Age < STM32_FRESH_SECONDS,
+    uartConnected: typeof status?.uartConnected === "boolean" ? status.uartConnected as boolean : null,
+    reconnectCount: Number.isFinite(reconnects) && reconnects >= 0 ? reconnects : null,
+  };
+}
+
+/** Alerts for lost links: Genio AI processor and STM32 signal head. Shown first in the list. */
+export function buildSystemAlerts(edgeAI: any, controllerStatus: any, previous: any[], nowMs = Date.now()) {
+  const alerts: any[] = [];
+  const keep = (id: string, sinceMs: number | null) => {
+    const old = previous.find(a => a.id === id);
+    return { timestamp: old?.timestamp ?? new Date(Math.min(sinceMs ?? nowMs, nowMs)).toISOString(),
+      acknowledged: old?.acknowledged ?? false };
+  };
+  const genio = genioLinkStatus(edgeAI, nowMs);
+  if (genio.known && !genio.online) {
+    const id = "alert-system-genio";
+    const generatedAt = Number(edgeAI?.generated_at);
+    const since = Number.isFinite(generatedAt) && generatedAt > 0 ? (generatedAt + EDGE_TTL_SECONDS) * 1000 : null;
+    alerts.push({ id, type: "system_ai", label: "Bộ xử lý AI", color: "red", severity: "critical",
+      message: "Bộ xử lý AI (Genio 350) mất kết nối: không nhận được dữ liệu mới, đếm xe và dự báo TCN đang dừng",
+      ...keep(id, since) });
+  }
+  const ctrl = controllerLinkStatus(controllerStatus, nowMs);
+  if (ctrl.known && !ctrl.stm32Online) {
+    const id = "alert-system-stm32";
+    const message = !ctrl.serviceOnline
+      ? "Trụ đèn không phản hồi: bộ điều khiển trên Genio không gửi trạng thái, không xác định được trụ đèn"
+      : ctrl.uartConnected === false
+        ? `Trụ đèn không phản hồi: mất kết nối UART với STM32${ctrl.reconnectCount ? ` (đã thử lại ${ctrl.reconnectCount} lần)` : ""}, kiểm tra cáp USB–UART`
+        : "Trụ đèn không phản hồi: STM32 không gửi telemetry mới";
+    const lastSeen = Number(controllerStatus?.lastSeen);
+    const since = Number.isFinite(lastSeen) && lastSeen > 0 ? (lastSeen + STM32_ONLINE_SECONDS) * 1000 : null;
+    alerts.push({ id, type: "signal_error", label: "Trụ đèn", color: "red", severity: "critical", message,
+      ...keep(id, since) });
+  }
+  return alerts;
+}
+
+/** System link alerts first; per-camera "stale" alerts are dropped while the AI processor itself is offline. */
+export function buildAlerts(records: Record<string, any>, previous: any[], nowMs = Date.now(), edgeAI: any = null,
+  controllerStatus: any = null) {
+  const system = buildSystemAlerts(edgeAI, controllerStatus, previous, nowMs);
+  const genioDown = system.some(a => a.id === "alert-system-genio");
+  const cameras = buildCameraAlerts(records, previous, nowMs, edgeAI).filter(a => !(genioDown && a.type === "camera_error"));
+  return [...system, ...cameras];
+}
+
 export function buildCameraAlerts(records: Record<string, any>, previous: any[], nowMs = Date.now(), edgeAI: any = null) {
   return ACTIVE_CAMERA_IDS.flatMap(id => {
     const view = selectedCameraView(id, records, edgeAI, nowMs);

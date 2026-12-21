@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   AlertOctagon,
   Inbox,
+  Radio,
 } from "lucide-react";
 import { useTrafficStore, type AlertItem } from "@/lib/store";
 import { timeAgo } from "@/lib/formatters";
@@ -28,6 +29,7 @@ const TYPE_ICON: Record<string, typeof AlertTriangle> = {
   accident: CarFront,
   camera_error: CameraOff,
   signal_error: TrafficCone,
+  system_ai: Radio,
   weather: CloudRain,
 };
 
@@ -43,13 +45,20 @@ const SEVERITY_TEXT: Record<string, string> = {
   info: "Thông tin",
 };
 
-type TypeFilter = "all" | "congestion" | "camera_error";
+type TypeFilter = "all" | "system" | "congestion" | "camera_error";
+
+/** Lost links to the Genio AI processor or the STM32 signal head. */
+const SYSTEM_TYPES = new Set(["system_ai", "signal_error"]);
 
 
 export function Alerts() {
   const alerts = useTrafficStore((s) => s.alerts);
   const realtimeCams = useTrafficStore((s) => s.realtimeCams);
-  const hasCameraData = Boolean(realtimeCams && ACTIVE_CAMERA_IDS.some((id) => realtimeCams[id]));
+  const edgeAI = useTrafficStore((s) => s.edgeAI);
+  const controllerStatus = useTrafficStore((s) => s.controllerStatus);
+  // Counts are meaningful once any source (camera, Genio AI, controller) has reported.
+  const hasCameraData = Boolean(realtimeCams && ACTIVE_CAMERA_IDS.some((id) => realtimeCams[id])) ||
+    edgeAI != null || controllerStatus != null || alerts.length > 0;
   const acknowledgeAlert = useTrafficStore((s) => s.acknowledgeAlert);
   const acknowledgeAllAlerts = useTrafficStore((s) => s.acknowledgeAllAlerts);
 
@@ -83,6 +92,7 @@ export function Alerts() {
   const filtered = useMemo(() => {
     return alerts.filter((a) => {
       if (a.acknowledged) return false;
+      if (typeFilter === "system") return SYSTEM_TYPES.has(a.type);
       if (typeFilter !== "all" && a.type !== typeFilter) return false;
       return true;
     });
@@ -148,6 +158,7 @@ export function Alerts() {
               </span>
               {[
                 { id: "all", label: "Tất cả" },
+                { id: "system", label: "Hệ thống" },
                 { id: "congestion", label: "Ùn tắc" },
                 { id: "camera_error", label: "Camera" },
               ].map((opt) => (
@@ -250,10 +261,17 @@ function AlertRow({
         </div>
         <p className="mt-1 text-sm text-foreground/90">{alert.message}</p>
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <CameraOff className="h-3 w-3" />
-            {alert.camera}
-          </span>
+          {alert.camera ? (
+            <span className="inline-flex items-center gap-1">
+              <CameraOff className="h-3 w-3" />
+              {alert.camera}
+            </span>
+          ) : SYSTEM_TYPES.has(alert.type) ? (
+            <span className="inline-flex items-center gap-1">
+              {alert.type === "system_ai" ? <Radio className="h-3 w-3" /> : <TrafficCone className="h-3 w-3" />}
+              {alert.type === "system_ai" ? "Genio 350" : "STM32"}
+            </span>
+          ) : null}
           <span className="inline-flex items-center gap-1 tabular-nums">
             <Bell className="h-3 w-3" />
             {timeAgo(alert.timestamp)}

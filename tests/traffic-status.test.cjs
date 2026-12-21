@@ -351,3 +351,52 @@ test('edge camera view exposes PCE and mix factor only for fresh observations', 
   assert.equal(bad.pce, null);
   assert.equal(bad.mixFactor, null);
 });
+
+test('system alerts fire for a lost Genio AI link and an unresponsive STM32, and stay quiet when both are live', () => {
+  const nowMs = now * 1000;
+  const liveEdge = { generated_at: now - 5, status: { online: true }, cameras: {} };
+  const liveCtrl = { online: true, lastSeen: now - 1, timestamp: now - 1, uartConnected: true };
+  assert.equal(status.buildSystemAlerts(liveEdge, liveCtrl, [], nowMs).length, 0);
+  // Nothing received yet: no alert from absent data.
+  assert.equal(status.buildSystemAlerts(null, null, [], nowMs).length, 0);
+
+  const staleEdge = { ...liveEdge, generated_at: now - 120 };
+  const uartDown = { online: false, lastSeen: 0, timestamp: now - 1, uartConnected: false, reconnectCount: 4590 };
+  const alerts = status.buildSystemAlerts(staleEdge, uartDown, [], nowMs);
+  assert.deepEqual(Array.from(alerts, a => [a.id, a.type, a.severity]),
+    [['alert-system-genio', 'system_ai', 'critical'], ['alert-system-stm32', 'signal_error', 'critical']]);
+  assert.match(alerts[0].message, /Bộ xử lý AI .*mất kết nối/);
+  assert.match(alerts[1].message, /UART .*4590/);
+  // Genio went stale when its payload aged past the 30 s TTL.
+  assert.equal(alerts[0].timestamp, new Date((now - 120 + 30) * 1000).toISOString());
+
+  // Controller service itself silent: the signal head state is unknown.
+  const silent = status.buildSystemAlerts(liveEdge, { ...liveCtrl, lastSeen: now - 100, timestamp: now - 100 }, [], nowMs);
+  assert.match(silent[0].message, /không gửi trạng thái/);
+
+  // Acknowledgement and first-seen time persist while the condition lasts.
+  const again = status.buildSystemAlerts(staleEdge, uartDown, [{ ...alerts[1], acknowledged: true, timestamp: 'T0' }], nowMs + 5000);
+  assert.equal(again[1].acknowledged, true);
+  assert.equal(again[1].timestamp, 'T0');
+});
+
+test('buildAlerts lists system alerts first and hides per-camera stale alerts while the AI processor is down', () => {
+  const nowMs = now * 1000;
+  const staleEdge = { generated_at: now - 120, status: { online: true },
+    cameras: { cam_01: { status: 'fresh', vehicle_count: 3, observed_at: now - 120 } } };
+  const all = status.buildAlerts({}, [], nowMs, staleEdge, { online: true, lastSeen: now, timestamp: now });
+  assert.deepEqual(Array.from(all, a => a.id), ['alert-system-genio']);
+  // With the AI link up, a stale camera still raises its own alert.
+  const liveEdge = { generated_at: now - 2, status: { online: true },
+    cameras: { cam_01: { status: 'fresh', vehicle_count: 3, observed_at: now - 120 } } };
+  assert.ok(status.buildAlerts({}, [], nowMs, liveEdge, null).some(a => a.id === 'alert-cam_01-err'));
+});
+
+test('header link predicates match the alert thresholds', () => {
+  const nowMs = now * 1000;
+  assert.equal(status.genioLinkStatus({ generated_at: now - 30, status: { online: true } }, nowMs).online, true);
+  assert.equal(status.genioLinkStatus({ generated_at: now - 31, status: { online: true } }, nowMs).online, false);
+  const c = status.controllerLinkStatus({ online: true, lastSeen: now - 5, timestamp: now }, nowMs);
+  assert.deepEqual([c.serviceOnline, c.stm32Online, c.stm32Fresh], [true, true, false]);
+  assert.equal(status.controllerLinkStatus({ online: true, lastSeen: now - 10, timestamp: now }, nowMs).stm32Online, false);
+});

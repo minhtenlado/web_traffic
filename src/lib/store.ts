@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { appendTCNForecastRun, readTCNChart, type ForecastRun } from "./tcn-forecast";
 import { readEdgeMinuteHistory } from "./edge-quality";
-import { buildRouteStats, buildCameraAlerts, selectedCameraView, appendCameraHistory, ACTIVE_CAMERA_IDS, edgePayloadIsFresh } from "./traffic-status";
+import { buildRouteStats, buildAlerts, selectedCameraView, appendCameraHistory, ACTIVE_CAMERA_IDS, edgePayloadIsFresh } from "./traffic-status";
 import { isControllerSignal, sendControllerCommand,
   requestFuzzyControlMode, type ControllerSignal, type ControllerStatus, type CommandResult, type TimingKey,
   type FuzzyControlMode } from "./controller";
@@ -247,7 +247,7 @@ export const useTrafficStore = create<TrafficState>((set, get) => ({
       const state = get();
       const routes = buildRouteStats(records, Date.now(), edgeAI);
       const alerts = applyAcknowledgements(
-        buildCameraAlerts(records, state.alerts, Date.now(), edgeAI) as AlertItem[], state.alertAcknowledgements,
+        buildAlerts(records, state.alerts, Date.now(), edgeAI, get().controllerStatus) as AlertItem[], state.alertAcknowledgements,
       );
       const observationTime = Math.max(0, ...ACTIVE_CAMERA_IDS.map(id => selectedCameraView(id, records, edgeAI).observedAt || 0));
       set({ realtimeCams: records, edgeAI, routeStats: routes, alerts,
@@ -313,7 +313,7 @@ export const useTrafficStore = create<TrafficState>((set, get) => ({
       const acknowledgements = data.acknowledgements && typeof data.acknowledgements === "object" ? data.acknowledgements : {};
       const current = get();
       const alerts = current.realtimeCams
-        ? applyAcknowledgements(buildCameraAlerts(current.realtimeCams, current.alerts, Date.now(), current.edgeAI) as AlertItem[], acknowledgements)
+        ? applyAcknowledgements(buildAlerts(current.realtimeCams, current.alerts, Date.now(), current.edgeAI, get().controllerStatus) as AlertItem[], acknowledgements)
         : current.alerts;
       set({ alertAcknowledgements: acknowledgements, alertAcknowledgementsLoaded: true, alerts,
         metrics: { ...get().metrics, activeAlerts: alerts.filter((alert) => !alert.acknowledged).length } });
@@ -380,7 +380,7 @@ export const useTrafficStore = create<TrafficState>((set, get) => ({
         if (data?.hardware) processHardwareData(data.hardware);
         if (data?.status) processStatusData(data.status);
         if (data?.alertAcknowledgements || get().alerts.length) {
-          const alerts = applyAcknowledgements(buildCameraAlerts(get().realtimeCams || {}, get().alerts, Date.now(), get().edgeAI) as AlertItem[], acknowledgements);
+          const alerts = applyAcknowledgements(buildAlerts(get().realtimeCams || {}, get().alerts, Date.now(), get().edgeAI, get().controllerStatus) as AlertItem[], acknowledgements);
           set({ alerts, metrics: { ...get().metrics, activeAlerts: alerts.filter((alert) => !alert.acknowledged).length } });
         }
       } else if (path.startsWith('/system')) {
@@ -388,7 +388,7 @@ export const useTrafficStore = create<TrafficState>((set, get) => ({
         if (path.includes('status')) processStatusData(data);
         if (path.includes('alertAcknowledgements')) {
           const acknowledgements = data && typeof data === "object" ? data : {};
-          const alerts = applyAcknowledgements(buildCameraAlerts(get().realtimeCams || {}, get().alerts, Date.now(), get().edgeAI) as AlertItem[], acknowledgements);
+          const alerts = applyAcknowledgements(buildAlerts(get().realtimeCams || {}, get().alerts, Date.now(), get().edgeAI, get().controllerStatus) as AlertItem[], acknowledgements);
           set({ alertAcknowledgements: acknowledgements, alertAcknowledgementsLoaded: true, alerts,
             metrics: { ...get().metrics, activeAlerts: alerts.filter((alert) => !alert.acknowledged).length } });
         }
@@ -443,7 +443,7 @@ export const useTrafficStore = create<TrafficState>((set, get) => ({
     const state = get();
     const routes = buildRouteStats(state.realtimeCams || {}, Date.now(), state.edgeAI);
     const alerts = applyAcknowledgements(
-      buildCameraAlerts(state.realtimeCams || {}, state.alerts, Date.now(), state.edgeAI) as AlertItem[], state.alertAcknowledgements,
+      buildAlerts(state.realtimeCams || {}, state.alerts, Date.now(), state.edgeAI, get().controllerStatus) as AlertItem[], state.alertAcknowledgements,
     );
     set({ isBoardOffline: !edgePayloadIsFresh(state.edgeAI),
           routeStats: routes, alerts,
@@ -506,7 +506,7 @@ export const useTrafficStore = create<TrafficState>((set, get) => ({
       const records = results[0].status === "fulfilled" ? results[0].value || {} : get().realtimeCams || {};
       const edge = results[1].status === "fulfilled" ? results[1].value || {} : get().edgeAI;
       const routes = buildRouteStats(records, Date.now(), edge);
-      const alerts = applyAcknowledgements(buildCameraAlerts(records, get().alerts, Date.now(), edge) as AlertItem[], get().alertAcknowledgements);
+      const alerts = applyAcknowledgements(buildAlerts(records, get().alerts, Date.now(), edge, get().controllerStatus) as AlertItem[], get().alertAcknowledgements);
       set((state) => ({ realtimeCams: records, edgeAI: edge, routeStats: routes, alerts,
         chartHistory: appendCameraHistory(state.chartHistory, records, edge),
         isBoardOffline: !edgePayloadIsFresh(edge),
