@@ -132,14 +132,14 @@ export function SignalControl() {
   }
   const button = "rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed";
   const fuzzyLabels: Record<string, string> = {
-    APPLIED: "STM32 đã áp dụng", QUEUED: "Đang chờ STM32 áp dụng",
+    APPLIED: "Trụ đèn đã áp dụng", QUEUED: "Đang chờ trụ đèn áp dụng",
     SHADOW_READY: "Đang theo dõi · chưa gửi", READY_NO_MATERIAL_CHANGE: "Đang chạy · giữ thời lượng",
     WAITING_FOR_AUTO_MODE: "Chờ AUTO", WAITING_FOR_NEW_CAMERA_SAMPLE: "Chờ ảnh mới",
-    WAITING_FOR_VALID_CAMERA_DATA: "Chờ đủ ảnh mới", STM32_OFFLINE: "STM32 mất kết nối",
+    WAITING_FOR_VALID_CAMERA_DATA: "Chờ đủ ảnh mới", STM32_OFFLINE: "Trụ đèn mất kết nối",
     LOCAL_CONTROL_ACTIVE_OR_UNKNOWN: "Điều khiển tại mạch", GENIO_HEARTBEAT_STALE: "Genio heartbeat cũ",
     REMOTE_COMMAND_LEASE_EXPIRED: "Lease điều khiển hết hạn", WEB_COMMAND_PENDING: "Ưu tiên lệnh Web",
     RATE_LIMITED: "Đang giới hạn tần suất", COMMAND_QUEUE_UNAVAILABLE: "Không đọc được hàng lệnh",
-    REJECTED: "STM32 từ chối kế hoạch", UNCERTAIN: "Chưa xác nhận kết quả",
+    REJECTED: "Trụ đèn từ chối kế hoạch", UNCERTAIN: "Chưa xác nhận kết quả",
     DISCONNECTED: "Mất UART", PLANNER_ERROR: "Planner lỗi",
     MANUAL_OVERRIDE: "Đã nhường quyền chỉnh tay",
     FUZZY_CONTROL_STATE_UNKNOWN: "Chưa xác minh quyền điều khiển",
@@ -150,11 +150,6 @@ export function SignalControl() {
       : fuzzy?.planStatus?.startsWith("READY") ? "green" : "amber";
   const fuzzyFresh = !!fuzzy?.timestamp && Date.now() - fuzzy.timestamp * 1000 < 30000;
   const usesPce = fuzzy?.demandUnit === "pce";
-  const PCE_KIND_LABELS: Record<string, string> = { motorcycle: "xe máy", car: "xe con", bus: "xe buýt", truck: "xe tải" };
-  const pceCoefficientText = usesPce && fuzzy?.pceCoefficients
-    ? ["motorcycle", "car", "bus", "truck"].filter((kind) => Number.isFinite(Number(fuzzy.pceCoefficients?.[kind])))
-      .map((kind) => `${PCE_KIND_LABELS[kind]} ${String(fuzzy.pceCoefficients?.[kind]).replace(".", ",")}`).join(" · ")
-    : "";
   const fuzzyControlMode = fuzzyControl?.mode || "AUTO";
   const fuzzyOverrideAcknowledged = fuzzyFresh && fuzzyControlMode === "MANUAL_OVERRIDE" && fuzzy?.controlMode === "MANUAL_OVERRIDE";
   const fuzzyOverrideConfirmed = fuzzyOverrideAcknowledged && fuzzy?.planStatus !== "QUEUED";
@@ -253,7 +248,7 @@ export function SignalControl() {
                   : "Đang chờ Genio xác nhận tạm dừng Fuzzy"
                 : fuzzy?.controlMode === "MANUAL_OVERRIDE"
                   ? "Đang chờ Genio nhận lệnh trả quyền Fuzzy"
-                  : "Fuzzy đang giữ quyền điều chỉnh khi STM32 ở AUTO"}</p>
+                  : "Fuzzy đang giữ quyền điều chỉnh khi trụ đèn ở AUTO"}</p>
           </div>
           {user?.role === "admin" && <button type="button" className={button}
             disabled={fuzzyControlPending || (fuzzyControlMode !== "MANUAL_OVERRIDE" && (!online || readOnlyTelemetry || localControl))}
@@ -263,7 +258,7 @@ export function SignalControl() {
         </div>}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2">
           <span className="text-sm font-medium">{fuzzyFresh ? situationLabel : "Đang chờ dữ liệu mới"}</span>
-          <span className="text-sm text-muted-foreground">STM32 · {MODE_LABELS[fuzzy?.controllerState?.mode as keyof typeof MODE_LABELS] || MODE_LABELS[signal.mode]}</span>
+          <span className="text-sm text-muted-foreground">Trụ đèn · {MODE_LABELS[fuzzy?.controllerState?.mode as keyof typeof MODE_LABELS] || MODE_LABELS[signal.mode]}</span>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
@@ -271,8 +266,6 @@ export function SignalControl() {
             const value = axis === "A" ? fuzzy?.demandA : fuzzy?.demandB;
             const count = fuzzy?.directionCounts?.[axis];
             const pce = usesPce ? fuzzy?.directionPce?.[axis] : undefined;
-            const nRef = fuzzy?.demandNRef?.[axis];
-            const k = usesPce ? fuzzy?.mixFactor?.[axis] : undefined;
             return (
               <div key={axis} className="rounded-lg border border-border/80 p-3">
                 <p className="text-xs text-muted-foreground">Điểm nhu cầu · {axis === "A" ? "Đông–Tây" : "Bắc–Nam"}</p>
@@ -282,22 +275,14 @@ export function SignalControl() {
                     {pce != null ? `${Number(pce).toFixed(1)} PCE` : ""}{pce != null && count != null ? " · " : ""}{count != null ? `${count} xe` : ""}
                   </span>}
                 </div>
-                {fuzzyFresh && (nRef != null || k != null) && <p className="mt-1 text-xs tabular-nums text-muted-foreground">
-                  {nRef != null ? `Mốc chuẩn hóa ${Number(nRef).toFixed(1)} ${usesPce ? "PCE" : "xe"}` : ""}
-                  {k != null ? ` · hệ số cơ cấu k ${Number(k).toFixed(2)}` : ""}
-                </p>}
               </div>
             );
           })}
         </div>
-        {fuzzyFresh && usesPce && <p className="mt-3 text-xs text-muted-foreground">
-          Nhu cầu tính theo xe con quy đổi (PCE, xe con = 1){pceCoefficientText ? `: ${pceCoefficientText}` : ""}.
-          {" "}TCN dự báo số xe, sau đó nhân hệ số cơ cấu k của 15 phút gần nhất để ra PCE dự báo.
-        </p>}
 
         <div className="mt-4 grid gap-3 lg:grid-cols-2">
           {[
-            { title: "Thời lượng đang chạy", plan: online ? livePhysicalPlan : null, badge: signal.planId ? `Kế hoạch #${signal.planId}` : "STM32" },
+            { title: "Thời lượng đang chạy", plan: online ? livePhysicalPlan : null, badge: signal.planId ? `Kế hoạch #${signal.planId}` : "Trụ đèn" },
             { title: fuzzyPlanQueuedOrApplied ? "Kế hoạch Fuzzy" : "Đề xuất Fuzzy", plan: visibleFuzzyPlan ? displayPhysicalAxes(visibleFuzzyPlan) : null, badge: visibleFuzzyPlan ? `#${fuzzy?.planId ?? "—"}` : "Chưa có" },
           ].map((item) => (
             <div key={item.title} className="rounded-lg border border-border/80 p-3">
